@@ -36,7 +36,7 @@
   "description": "An AI-native biopharmaceutical company built to commercialize evidence-backed therapeutics using an agentic operating model.",
   "contactPoint": {
     "@type": "ContactPoint",
-    "email": "partners@skythia.bio",
+    "url": "https://www.skythiabio.com/#contact",
     "contactType": "corporate inquiries"
   }
 }
@@ -304,6 +304,13 @@
   .contact p { margin: 0.8rem 0 0; color: var(--cream-72); max-width: 46ch; }
   .contact-mail { font-size: clamp(1rem, 0.9rem + 0.6vw, 1.3rem); border-bottom: 1px solid var(--line); padding-bottom: 0.2rem; }
   .contact-mail:hover { border-color: var(--azure-300); color: var(--azure-200); }
+  .contact-person { text-align: right; }
+  .contact .contact-name { margin: 0; max-width: none; font-size: 1.02rem; color: var(--cream); }
+  .contact .contact-role {
+    margin: 0.2rem 0 0.9rem; max-width: none;
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 0.7rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--cream-52);
+  }
 
   .footer { border-top: 1px solid var(--line-soft); padding: 3rem 0 4.5rem; }
   .footer-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.2rem; }
@@ -337,6 +344,7 @@
     .vframe { aspect-ratio: 16 / 11; }
     .world-copy { top: 18vh; }
     .world-hint { display: none; }
+    .contact-person { text-align: left; }
   }
   @media (max-width: 480px) {
     .lockup .wordmark { font-size: 1.05rem; }
@@ -574,7 +582,12 @@
           <h2 class="lede">Partner with us.</h2>
           <p>For partnership, pipeline, and investor inquiries, reach the team directly.</p>
         </div>
-        <a class="contact-mail" href="mailto:partners.skythia@tutamail.com">partners@skythia.bio</a>
+        <div class="contact-person">
+          <p class="contact-name">Felix Lauscher</p>
+          <p class="contact-role">Chief Operating Officer</p>
+          <a class="contact-mail" id="contactMail" href="#contact">Email the team</a>
+          <noscript><div class="contact-mail">flauscher [at] skythiabio.com</div></noscript>
+        </div>
       </div>
     </section>
   </main>
@@ -595,30 +608,143 @@
   <script>
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    /* ---------- ambient sound: a soft generated drone, no audio files ---------- */
+    /* ---------- ambient sound: an evolving generated bed, no audio files ----------
+       Three voicings the pad drifts between, detuned pairs for movement, a slow
+       filter sweep, a quiet air layer, and occasional sparse bells. */
     const sound = (() => {
-      let ctx, master;
+      // Home is the lowest voicing and the pad only ever rises from it: lifting,
+      // then settling back, rather than sinking further with each change.
+      const CHORDS = [
+        [110.00, 164.81, 220.00, 329.63],  // A2  E3  A3  E4   — home
+        [130.81, 196.00, 261.63, 392.00],  // C3  G3  C4  G4   — up a third
+        [146.83, 220.00, 293.66, 440.00],  // D3  A3  D4  A4   — up a fourth
+      ];
+      const BELLS = [523.25, 587.33, 659.25, 783.99, 880.00];  // C5 D5 E5 G5 A5
+      const PEAK = 0.15;
+
+      let ctx, master, filter, voices = [], chordAt = 0, active = false;
+
       const start = () => {
         if (ctx) return;
         ctx = new (window.AudioContext || window.webkitAudioContext)();
+
         master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
-        const filter = ctx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 900; filter.connect(master);
-        [110, 164.81, 220, 329.63].forEach((f, i) => {
-          const o = ctx.createOscillator(); o.type = i % 2 ? "sine" : "triangle"; o.frequency.value = f;
-          const g = ctx.createGain(); g.gain.value = 0.05 / (i + 1);
-          const lfo = ctx.createOscillator(); lfo.frequency.value = 0.05 + i * 0.03;
-          const lg = ctx.createGain(); lg.gain.value = 0.02 / (i + 1); lfo.connect(lg).connect(g.gain);
-          o.connect(g).connect(filter); o.start(); lfo.start();
+
+        filter = ctx.createBiquadFilter();
+        filter.type = "lowpass"; filter.frequency.value = 900; filter.Q.value = 0.4;
+        filter.connect(master);
+
+        // slow breathing of the cutoff, roughly a 40s cycle
+        const fLfo = ctx.createOscillator(); fLfo.frequency.value = 0.025;
+        const fAmt = ctx.createGain(); fAmt.gain.value = 420;
+        fLfo.connect(fAmt).connect(filter.frequency); fLfo.start();
+
+        // pad: each note is a detuned pair so the two beat gently against each other
+        CHORDS[0].forEach((f, i) => {
+          const vGain = ctx.createGain(); vGain.gain.value = 0.085 / (i + 1); vGain.connect(filter);
+          const pair = [-4, 4].map((cents) => {
+            const o = ctx.createOscillator();
+            o.type = i % 2 ? "sine" : "triangle";
+            o.frequency.value = f; o.detune.value = cents;
+            o.connect(vGain); o.start();
+            return o;
+          });
+          const trem = ctx.createOscillator(); trem.frequency.value = 0.05 + i * 0.03;
+          const tAmt = ctx.createGain(); tAmt.gain.value = 0.03 / (i + 1);
+          trem.connect(tAmt).connect(vGain.gain); trem.start();
+          voices.push(pair);
         });
+
+        // air: a touch of filtered noise so the pad is not purely synthetic
+        const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+        const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+        const nFilter = ctx.createBiquadFilter(); nFilter.type = "lowpass"; nFilter.frequency.value = 480;
+        const nGain = ctx.createGain(); nGain.gain.value = 0.018;
+        noise.connect(nFilter).connect(nGain).connect(master); noise.start();
       };
+
+      /* Everything below is scheduled on the AudioContext clock, not on timers:
+         browsers throttle setInterval in background tabs but audio keeps playing,
+         which is how an "evolving" bed quietly goes static. A short timer only
+         tops the queue up; the movement itself is already scheduled ahead. */
+      let nextChord = 0, nextBell = 0, pending = [], topUp = null;
+      const HORIZON = 120, CHORD_EVERY = 26, RISE = 14, SETTLE = 22;
+
+      // glide the whole pad to the next voicing, starting at audio-clock time t.
+      // Anchor on the chord we know is in force at t, never on .value: several of
+      // these are queued in one pass, so .value would still read the opening chord.
+      const driftAt = (t) => {
+        const from = chordAt, to = (chordAt + 1) % CHORDS.length;
+        // the one move back down to home is slower, so it settles rather than falls
+        const glide = to === 0 ? SETTLE : RISE;
+        voices.forEach((pair, i) => pair.forEach((o) => {
+          o.frequency.setValueAtTime(CHORDS[from][i], t);
+          o.frequency.exponentialRampToValueAtTime(CHORDS[to][i], t + glide);
+        }));
+        chordAt = to;
+      };
+
+      // a single soft bell, struck at audio-clock time t
+      const bellAt = (t) => {
+        const f = BELLS[(Math.random() * BELLS.length) | 0];
+        const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = f;
+        const o2 = ctx.createOscillator(); o2.type = "sine"; o2.frequency.value = f * 2.01;
+        const g = ctx.createGain(); const g2 = ctx.createGain(); g2.gain.value = 0.25;
+        o.connect(g); o2.connect(g2).connect(g); g.connect(filter);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.055, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+        o.start(t); o2.start(t); o.stop(t + 3.6); o2.stop(t + 3.6);
+        pending.push(o, o2);
+        o.onended = () => { pending = pending.filter((n) => n !== o && n !== o2); };
+      };
+
+      const fill = () => {
+        if (!active) return;
+        const until = ctx.currentTime + HORIZON;
+        if (!nextChord) nextChord = ctx.currentTime + CHORD_EVERY;
+        if (!nextBell) nextBell = ctx.currentTime + 9 + Math.random() * 13;
+        while (nextChord < until) { driftAt(nextChord); nextChord += CHORD_EVERY; }
+        while (nextBell < until) { bellAt(nextBell); nextBell += 9 + Math.random() * 13; }
+      };
+
       return {
-        on() { start(); ctx.resume(); master.gain.cancelScheduledValues(ctx.currentTime); master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 2.5); },
-        off() { if (ctx) master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.8); },
+        on() {
+          start(); ctx.resume(); active = true;
+          master.gain.cancelScheduledValues(ctx.currentTime);
+          master.gain.linearRampToValueAtTime(PEAK, ctx.currentTime + 2.5);
+          fill();
+          // a throttled timer is fine: it only extends a queue that already runs 2 min ahead
+          if (!topUp) topUp = setInterval(fill, 45000);
+        },
+        off() {
+          active = false;
+          clearInterval(topUp); topUp = null;
+          if (!ctx) return;
+          master.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.8);
+          pending.forEach((n) => { try { n.stop(ctx.currentTime + 1); } catch (e) {} });
+          pending = [];
+          voices.forEach((pair) => pair.forEach((o) => o.frequency.cancelScheduledValues(ctx.currentTime + 1)));
+          nextChord = 0; nextBell = 0;
+        },
       };
     })();
     const soundToggle = document.getElementById("soundToggle");
     const setSound = (on) => { soundToggle.setAttribute("aria-pressed", String(on)); on ? sound.on() : sound.off(); };
     soundToggle.addEventListener("click", () => setSound(soundToggle.getAttribute("aria-pressed") !== "true"));
+
+    /* ---------- contact address: assembled at runtime, so the static HTML
+       carries no plain mailto for address harvesters to scrape ---------- */
+    (() => {
+      const a = document.getElementById("contactMail");
+      if (!a) return;
+      const addr = ["flauscher", "skythiabio.com"].join(String.fromCharCode(64));
+      a.href = "mailto:" + addr;
+      a.textContent = addr;
+    })();
 
     /* ---------- entry gate ---------- */
     // iPhone Safari scrolls the page behind the gate and restores old scroll positions: always start at the hero.
